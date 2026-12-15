@@ -20,6 +20,7 @@ struct Config: Codable, Equatable {
     var lgCodes = false
     var siblings: [String: String] = [:]  // key → nome dos periféricos-irmãos (Logitech)
     var siblingTarget: String?            // nome do canal para onde mandar os irmãos
+    var autoSiblings = false              // todo Logitech com Easy-Switch é irmão (padrão em instalação nova)
 
     init() {}
 
@@ -33,6 +34,7 @@ struct Config: Codable, Equatable {
         lgCodes = try c.decodeIfPresent(Bool.self, forKey: .lgCodes) ?? false
         siblings = try c.decodeIfPresent([String: String].self, forKey: .siblings) ?? [:]
         siblingTarget = try c.decodeIfPresent(String.self, forKey: .siblingTarget)
+        autoSiblings = try c.decodeIfPresent(Bool.self, forKey: .autoSiblings) ?? false
     }
 
     static let key = "config"
@@ -40,6 +42,9 @@ struct Config: Codable, Equatable {
     static func load(_ ud: UserDefaults = .standard) -> Config {
         if let data = ud.data(forKey: key), let c = try? JSONDecoder().decode(Config.self, from: data) { return c }
         var c = migrated(ud)
+        // Instalação nova (nada da v0.0.1): modo companheiro, irmãos automáticos e destino automático.
+        // Basta liberar a permissão; ações de monitor ficam para quem configurar.
+        c.autoSiblings = c == Config()
         c.lgCodes = NSScreen.screens.contains { $0.localizedName.uppercased().hasPrefix("LG") }
         return c
     }

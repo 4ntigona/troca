@@ -93,10 +93,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !connected, let t = sentAway.removeValue(forKey: key), Date().timeIntervalSince(t) < sentAwayWindow {
             line += " (enviado pelo troca)"; return
         }
-        let relevant = config.devices[key] != nil || config.siblings[key] != nil
+        let relevant = config.devices[key] != nil || siblingKeys.contains(key)
         if muted { if relevant { line += " (ignorado: inicialização/sono)" }; return }
         guard config.enabled else { return }
-        if !connected, config.siblings[key] != nil { line += moveSiblings(leaving: key) }
+        if !connected, siblingKeys.contains(key) { line += moveSiblings(leaving: key) }
         guard config.devices[key] != nil, let action = connected ? config.onConnect : config.onDisconnect else { return }
         if let last = lastFire[connected], Date().timeIntervalSince(last) < cooldown {
             line += " (cooldown)"; return
@@ -110,7 +110,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func moveSiblings(leaving key: String) -> String {
         guard let target = config.siblingTarget ?? autoTarget else { return " (irmãos: escolha o destino no menu)" }
         let present = Set(refs.values.map(\.key))
-        let others = config.siblings.keys.filter { $0 != key && present.contains($0) }
+        let others = siblingKeys.filter { $0 != key && present.contains($0) }
         for k in others {
             sentAway[k] = Date()
             let name = names[k] ?? k
@@ -125,6 +125,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return others.isEmpty ? "" : " → irmãos para \(target)"
     }
 
+    /// Modo automático: todo Logitech que respondeu com seus canais Easy-Switch é irmão.
+    var siblingKeys: Set<String> {
+        config.autoSiblings ? Set(hosts.keys) : Set(config.siblings.keys)
+    }
+
     /// Canal deste Mac em cada irmão, pelo nome.
     var hereNames: Set<String> {
         Set(hosts.values.compactMap { $0.names.indices.contains($0.current) ? $0.names[$0.current] : nil })
@@ -132,10 +137,16 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Sem destino escolhido: o único canal com nome comum a todos os irmãos, fora o deste Mac.
     var autoTarget: String? {
-        let lists = config.siblings.keys.compactMap { hosts[$0]?.names }
+        let lists = siblingKeys.compactMap { hosts[$0]?.names }
         guard let first = lists.first else { return nil }
         let common = lists.reduce(Set(first)) { $0.intersection($1) }.subtracting(hereNames).subtracting([""])
         return common.count == 1 ? common.first : nil
+    }
+
+    func freezeSiblings() {
+        guard config.autoSiblings else { return }
+        config.siblings = Dictionary(uniqueKeysWithValues: siblingKeys.map { ($0, names[$0] ?? $0) })
+        config.autoSiblings = false
     }
 
     func refreshHosts(_ key: String) {
@@ -221,11 +232,16 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
             })
         }
+        menu.addItem(ActionItem("Automático (todo Logitech com Easy-Switch)", checked: config.autoSiblings) { [unowned self] in
+            if config.autoSiblings { freezeSiblings() } else { config.autoSiblings = true }
+        })
         var logi = config.siblings
         for (key, name) in all where key.hasPrefix(logitech) { logi[key] = name }
+        for key in hosts.keys { logi[key] = names[key] ?? key }
         for (key, name) in logi.sorted(by: { $0.value < $1.value }) {
             let title = connected.contains(key) ? name : "\(name) — desconectado"
-            menu.addItem(ActionItem(title, checked: config.siblings[key] != nil) { [unowned self] in
+            menu.addItem(ActionItem(title, checked: siblingKeys.contains(key)) { [unowned self] in
+                freezeSiblings()  // escolher à mão desliga o automático, partindo do que ele tinha escolhido
                 config.siblings[key] = config.siblings[key] == nil ? name : nil
             })
         }

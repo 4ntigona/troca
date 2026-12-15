@@ -48,6 +48,11 @@ func selftest() {
     precondition(Config.load(ud) == c, "roundtrip")
     ud.set(Data(#"{"enabled":true,"devices":{},"lgCodes":true}"#.utf8), forKey: Config.key)  // config v0.1.0
     precondition(Config.load(ud).siblings.isEmpty && Config.load(ud).lgCodes, "config v0.1.0")
+    precondition(!Config.load(ud).autoSiblings, "config existente não vira automático")
+    ud.removePersistentDomain(forName: "troca.selftest")
+    precondition(Config.load(ud).autoSiblings, "instalação nova = modo companheiro")
+    ud.set("Monitor Macbook", forKey: "onDisconnect")
+    precondition(!Config.load(ud).autoSiblings, "migração da v0.0.1 não vira automático")
     ud.removePersistentDomain(forName: "troca.selftest")
     print("selftest ok")
 }
