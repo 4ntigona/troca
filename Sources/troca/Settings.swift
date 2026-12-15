@@ -209,7 +209,8 @@ struct EventsTab: View {
 /// Idioma só deste app: a mesma chave `AppleLanguages` que Ajustes do Sistema → Idioma e Região →
 /// Aplicativos grava no domínio do app. Vazio = seguir o sistema. Vale a partir da próxima abertura.
 enum AppLanguage {
-    static var available: [String] { Bundle.main.localizations.filter { $0 != "Base" }.sorted() }
+    /// `localizations` junta as pastas .lproj com o CFBundleLocalizations do Info.plist: cada idioma vem duas vezes.
+    static var available: [String] { Set(Bundle.main.localizations).subtracting(["Base"]).sorted() }
 
     static var current: String {
         get {
