@@ -4,6 +4,7 @@
 import AppKit
 import IOKit.hid
 import ServiceManagement
+import SwiftUI
 
 final class ActionItem: NSMenuItem {
     let handler: () -> Void
@@ -19,16 +20,16 @@ final class ActionItem: NSMenuItem {
 
 let logFile = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/troca.log")
 
-final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, ObservableObject {
     let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    var config = Config.load() { didSet { config.save(); refreshIcon() } }
+    @Published var config = Config.load() { didSet { config.save(); refreshIcon() } }
     var manager: IOHIDManager!
-    var refs: [IOHIDDevice: Device] = [:]
+    @Published var refs: [IOHIDDevice: Device] = [:]
     var names: [String: String] = [:]
     var lastFire: [Bool: Date] = [:]
-    var hosts: [String: Hosts] = [:]       // canais Easy-Switch de cada Logitech conectado
+    @Published var hosts: [String: Hosts] = [:]       // canais Easy-Switch de cada Logitech conectado
     var sentAway: [String: Date] = [:]     // irmãos que o próprio troca mandou embora
-    var log: [String] = []
+    @Published var log: [String] = []
     lazy var engine = Engine(settle: settleDelay, muteAllUntil: Date() + startupMute) { [unowned self] in
         self.changed($0, connected: $1, muted: $2)
     }
@@ -42,6 +43,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         startHID()
         // HID++ (irmãos) exige Monitoramento de Entrada; a detecção de conexão funciona sem.
         if !inputMonitoring { IOHIDRequestAccess(kIOHIDRequestTypeListenEvent) }
+        if CommandLine.arguments.contains("--settings") { openSettings() }
         let nc = NSWorkspace.shared.notificationCenter
         nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [unowned self] _ in
             engine.muteDisconnectUntil = .distantFuture
@@ -184,7 +186,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func note(_ s: String) {
         let t = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
         log.insert("\(t)  \(s)", at: 0)
-        log = Array(log.prefix(30))
+        log = Array(log.prefix(200))
         NSLog("troca: %@", s)
         // ponytail: arquivo cresce sem rotação; rotacionar se passar de alguns MB.
         if !FileManager.default.fileExists(atPath: logFile.path) {
@@ -197,7 +199,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    func shortcutNames() -> [String] {
+    static func shortcutNames() -> [String] {
         let p = Process(), out = Pipe()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
         p.arguments = ["list"]
@@ -208,94 +210,80 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init).sorted()
     }
 
-    // O menu é refeito a cada abertura: lista de dispositivos e atalhos sempre atual.
+    // MARK: dados para o menu e o painel
+
+    struct KnownDevice: Identifiable { let id: String; let name: String; let connected: Bool }
+
+    /// Conectados agora + os que estão na configuração (mesmo desconectados), por nome.
+    var knownDevices: [KnownDevice] {
+        let connected = Set(refs.values.map(\.key))
+        var all = config.devices.merging(config.siblings) { a, _ in a }
+        for d in refs.values { all[d.key] = d.name }
+        for key in hosts.keys where all[key] == nil { all[key] = names[key] ?? key }
+        return all.map { KnownDevice(id: $0.key, name: $0.value, connected: connected.contains($0.key)) }
+            .sorted { ($0.name, $0.id) < ($1.name, $1.id) }
+    }
+
+    /// Destinos possíveis dos irmãos: canais com nome, menos o canal deste Mac.
+    var siblingTargets: [String] {
+        var t = Set(hosts.values.flatMap(\.names)).subtracting(hereNames).subtracting([""])
+        if let c = config.siblingTarget { t.insert(c) }
+        return t.sorted()
+    }
+
+    func setSibling(_ key: String, _ on: Bool) {
+        freezeSiblings()  // escolher à mão desliga o automático, partindo do que ele tinha escolhido
+        config.siblings[key] = on ? (names[key] ?? config.siblings[key] ?? key) : nil
+    }
+
+    func setAutoSiblings(_ on: Bool) {
+        if on { config.autoSiblings = true } else { freezeSiblings() }
+    }
+
+    func openPermissionSettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
+    }
+
+    var settingsWindow: NSWindow?
+
+    @objc func openSettings() {
+        if settingsWindow == nil {
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(app: self)))
+            w.title = "Configurações do troca"
+            w.styleMask = [.titled, .closable, .miniaturizable]
+            w.isReleasedWhenClosed = false
+            w.center()
+            settingsWindow = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    // O menu fica só com o uso do dia a dia; a configuração mora no painel.
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         menu.addItem(ActionItem("Ativo", checked: config.enabled) { [unowned self] in config.enabled.toggle() })
-        menu.addItem(.separator())
-
-        menu.addItem(.sectionHeader(title: "Trocam o monitor ao conectar/desconectar"))
-        let connected = Set(refs.values.map(\.key))
-        var all = config.devices
-        for d in refs.values { all[d.key] = d.name }
-        for (key, name) in all.sorted(by: { $0.value < $1.value }) {
-            let title = connected.contains(key) ? name : "\(name) — desconectado"
-            menu.addItem(ActionItem(title, checked: config.devices[key] != nil) { [unowned self] in
-                config.devices[key] = config.devices[key] == nil ? name : nil
-            })
-        }
-        menu.addItem(.separator())
-
-        menu.addItem(.sectionHeader(title: "Irmãos (Logitech Easy-Switch)"))
         if !inputMonitoring {
-            menu.addItem(ActionItem("⚠︎ Permitir Monitoramento de Entrada…") {
-                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
-            })
+            menu.addItem(ActionItem("⚠︎ Permitir Monitoramento de Entrada…") { [unowned self] in openPermissionSettings() })
         }
-        menu.addItem(ActionItem("Automático (todo Logitech com Easy-Switch)", checked: config.autoSiblings) { [unowned self] in
-            if config.autoSiblings { freezeSiblings() } else { config.autoSiblings = true }
-        })
-        var logi = config.siblings
-        for (key, name) in all where key.hasPrefix(logitech) { logi[key] = name }
-        for key in hosts.keys { logi[key] = names[key] ?? key }
-        for (key, name) in logi.sorted(by: { $0.value < $1.value }) {
-            let title = connected.contains(key) ? name : "\(name) — desconectado"
-            menu.addItem(ActionItem(title, checked: siblingKeys.contains(key)) { [unowned self] in
-                freezeSiblings()  // escolher à mão desliga o automático, partindo do que ele tinha escolhido
-                config.siblings[key] = config.siblings[key] == nil ? name : nil
-            })
-        }
-        // Destinos: canais com nome, menos o canal deste Mac.
-        var targets = Set(hosts.values.flatMap(\.names)).subtracting(hereNames).subtracting([""])
-        if let t = config.siblingTarget { targets.insert(t) }
-        let shown = config.siblingTarget ?? autoTarget.map { "\($0) (automático)" } ?? "—"
-        let target = NSMenuItem(title: "Mandar irmãos para: \(shown)", action: nil, keyEquivalent: "")
-        target.submenu = NSMenu()
-        target.submenu!.addItem(ActionItem("Automático", checked: config.siblingTarget == nil) { [unowned self] in config.siblingTarget = nil })
-        target.submenu!.addItem(.separator())
-        for t in targets.sorted() {
-            target.submenu!.addItem(ActionItem(t, checked: t == config.siblingTarget) { [unowned self] in config.siblingTarget = t })
-        }
-        menu.addItem(target)
         menu.addItem(.separator())
 
-        let shortcuts = shortcutNames()
-        for (label, path) in [("Ao desconectar", \Config.onDisconnect), ("Ao conectar", \Config.onConnect)] {
-            let current = config[keyPath: path]
-            let set: (Action?) -> Void = { [unowned self] in config[keyPath: path] = $0 }
-            let sub = NSMenu()
-            sub.addItem(ActionItem("Nada", checked: current == nil) { set(nil) })
-            sub.addItem(.sectionHeader(title: "Entrada do monitor"))
-            for i in Input.allCases {
-                sub.addItem(ActionItem(i.title, checked: current == .input(i)) { set(.input(i)) })
-            }
-            sub.addItem(.sectionHeader(title: "Atalho"))
-            for s in shortcuts {
-                sub.addItem(ActionItem(s, checked: current == .shortcut(s)) { set(.shortcut(s)) })
-            }
-            let item = NSMenuItem(title: "\(label): \(current?.title ?? "nada")", action: nil, keyEquivalent: "")
-            item.submenu = sub
-            menu.addItem(item)
-        }
-
-        let now = NSMenuItem(title: "Trocar agora para", action: nil, keyEquivalent: "")
+        let now = NSMenuItem(title: "Trocar monitor para", action: nil, keyEquivalent: "")
         now.submenu = NSMenu()
         for i in Input.allCases { now.submenu!.addItem(ActionItem(i.title) { [unowned self] in perform(.input(i)) }) }
         menu.addItem(now)
-        menu.addItem(ActionItem("Usar códigos LG", checked: config.lgCodes) { [unowned self] in config.lgCodes.toggle() })
-        menu.addItem(.separator())
 
         let logItem = NSMenuItem(title: "Eventos recentes", action: nil, keyEquivalent: "")
         logItem.submenu = NSMenu()
-        for l in log.isEmpty ? ["(nenhum)"] : log { logItem.submenu!.addItem(withTitle: l, action: nil, keyEquivalent: "") }
+        for l in log.prefix(15).isEmpty ? ["(nenhum)"] : Array(log.prefix(15)) {
+            logItem.submenu!.addItem(withTitle: l, action: nil, keyEquivalent: "")
+        }
         menu.addItem(logItem)
-
-        let login = SMAppService.mainApp
-        menu.addItem(ActionItem("Iniciar com o macOS", checked: login.status == .enabled) { [unowned self] in
-            do { try login.status == .enabled ? login.unregister() : login.register() }
-            catch { note("login item: \(error.localizedDescription)") }
-        })
         menu.addItem(.separator())
+
+        let settings = NSMenuItem(title: "Configurações…", action: #selector(openSettings), keyEquivalent: ",")
+        settings.target = self
+        menu.addItem(settings)
         menu.addItem(NSMenuItem(title: "Sair", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 }

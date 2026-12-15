@@ -1,6 +1,6 @@
 import AppKit
 
-enum Action: Codable, Equatable {
+enum Action: Codable, Hashable {
     case input(Input)
     case shortcut(String)
 
