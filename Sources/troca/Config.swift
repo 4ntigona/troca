@@ -18,6 +18,22 @@ struct Config: Codable, Equatable {
     var onConnect: Action?
     var onDisconnect: Action?
     var lgCodes = false
+    var siblings: [String: String] = [:]  // key → nome dos periféricos-irmãos (Logitech)
+    var siblingTarget: String?            // nome do canal para onde mandar os irmãos
+
+    init() {}
+
+    // Campos novos ausentes em configs antigas ficam com o padrão.
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        devices = try c.decodeIfPresent([String: String].self, forKey: .devices) ?? [:]
+        onConnect = try c.decodeIfPresent(Action.self, forKey: .onConnect)
+        onDisconnect = try c.decodeIfPresent(Action.self, forKey: .onDisconnect)
+        lgCodes = try c.decodeIfPresent(Bool.self, forKey: .lgCodes) ?? false
+        siblings = try c.decodeIfPresent([String: String].self, forKey: .siblings) ?? [:]
+        siblingTarget = try c.decodeIfPresent(String.self, forKey: .siblingTarget)
+    }
 
     static let key = "config"
 

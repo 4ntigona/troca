@@ -5,6 +5,8 @@ let settleDelay: TimeInterval = 1.5    // espera o dispositivo estabilizar antes
 let cooldown: TimeInterval = 5         // K860 + Lift trocando juntos = um disparo só
 let startupMute: TimeInterval = 3      // ignora a enumeração inicial
 let wakeMute: TimeInterval = 10        // ignora desconexões espúrias ao dormir/acordar
+let sentAwayWindow: TimeInterval = 15  // desconexão de um irmão que o troca mandou embora
+let logitech = "1133:"                 // prefixo da key dos dispositivos Logitech (VendorID 0x046D)
 
 struct Device { let key: String; let name: String }
 

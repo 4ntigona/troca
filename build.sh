@@ -9,6 +9,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 cp Info.plist "$APP/Contents/"
 cp "$BIN/troca" "$APP/Contents/MacOS/troca"
-codesign --force --sign - "$APP"
+# Identidade estável mantém a permissão de Monitoramento de Entrada entre builds; ad-hoc perde a cada build.
+IDENTITY=$(security find-identity -v -p codesigning | awk -F'"' '/Apple Development/ {print $2; exit}')
+codesign --force --sign "${IDENTITY:--}" "$APP"
 "$APP/Contents/MacOS/troca" --selftest
 echo "ok: $APP  (instale com: cp -R $APP /Applications/)"

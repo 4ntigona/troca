@@ -17,6 +17,8 @@ final class ActionItem: NSMenuItem {
     @objc func fire() { handler() }
 }
 
+let logFile = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/troca.log")
+
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     var config = Config.load() { didSet { config.save(); refreshIcon() } }
@@ -24,6 +26,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var refs: [IOHIDDevice: Device] = [:]
     var names: [String: String] = [:]
     var lastFire: [Bool: Date] = [:]
+    var hosts: [String: Hosts] = [:]       // canais Easy-Switch de cada Logitech conectado
+    var sentAway: [String: Date] = [:]     // irmãos que o próprio troca mandou embora
     var log: [String] = []
     lazy var engine = Engine(settle: settleDelay, muteAllUntil: Date() + startupMute) { [unowned self] in
         self.changed($0, connected: $1, muted: $2)
@@ -36,6 +40,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         status.menu = menu
         refreshIcon()
         startHID()
+        // HID++ (irmãos) exige Monitoramento de Entrada; a detecção de conexão funciona sem.
+        if !inputMonitoring { IOHIDRequestAccess(kIOHIDRequestTypeListenEvent) }
         let nc = NSWorkspace.shared.notificationCenter
         nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [unowned self] _ in
             engine.muteDisconnectUntil = .distantFuture
@@ -46,6 +52,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             note("acordou")
         }
     }
+
+    var inputMonitoring: Bool { IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted }
 
     func refreshIcon() {
         let img = NSImage(systemSymbolName: "arrow.left.arrow.right.square", accessibilityDescription: "troca")
@@ -80,15 +88,66 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let name = names[key] ?? key
         var line = "\(name) \(connected ? "conectou" : "desconectou")"
         defer { note(line) }
-        guard config.devices[key] != nil else { return }
-        if muted { line += " (ignorado: inicialização/sono)"; return }
-        guard config.enabled, let action = connected ? config.onConnect : config.onDisconnect else { return }
+        if connected, key.hasPrefix(logitech) { refreshHosts(key) }
+        // A desconexão que nós mesmos provocamos não dispara mais nada (evita loop entre irmãos).
+        if !connected, let t = sentAway.removeValue(forKey: key), Date().timeIntervalSince(t) < sentAwayWindow {
+            line += " (enviado pelo troca)"; return
+        }
+        let relevant = config.devices[key] != nil || config.siblings[key] != nil
+        if muted { if relevant { line += " (ignorado: inicialização/sono)" }; return }
+        guard config.enabled else { return }
+        if !connected, config.siblings[key] != nil { line += moveSiblings(leaving: key) }
+        guard config.devices[key] != nil, let action = connected ? config.onConnect : config.onDisconnect else { return }
         if let last = lastFire[connected], Date().timeIntervalSince(last) < cooldown {
             line += " (cooldown)"; return
         }
         lastFire[connected] = Date()
         line += " → \(action.title)"
         perform(action)
+    }
+
+    /// Um irmão saiu deste Mac: manda os outros irmãos conectados para o canal configurado.
+    func moveSiblings(leaving key: String) -> String {
+        guard let target = config.siblingTarget ?? autoTarget else { return " (irmãos: escolha o destino no menu)" }
+        let present = Set(refs.values.map(\.key))
+        let others = config.siblings.keys.filter { $0 != key && present.contains($0) }
+        for k in others {
+            sentAway[k] = Date()
+            let name = names[k] ?? k
+            DispatchQueue.global(qos: .userInitiated).async {
+                let ch = HIDPP.send(k, toHostNamed: target)
+                DispatchQueue.main.async {
+                    if ch == nil { self.sentAway[k] = nil }
+                    self.note(ch.map { "\(name) → canal \($0 + 1) (\(target))" } ?? "\(name): falha ao mandar para \(target)")
+                }
+            }
+        }
+        return others.isEmpty ? "" : " → irmãos para \(target)"
+    }
+
+    /// Canal deste Mac em cada irmão, pelo nome.
+    var hereNames: Set<String> {
+        Set(hosts.values.compactMap { $0.names.indices.contains($0.current) ? $0.names[$0.current] : nil })
+    }
+
+    /// Sem destino escolhido: o único canal com nome comum a todos os irmãos, fora o deste Mac.
+    var autoTarget: String? {
+        let lists = config.siblings.keys.compactMap { hosts[$0]?.names }
+        guard let first = lists.first else { return nil }
+        let common = lists.reduce(Set(first)) { $0.intersection($1) }.subtracting(hereNames).subtracting([""])
+        return common.count == 1 ? common.first : nil
+    }
+
+    func refreshHosts(_ key: String) {
+        DispatchQueue.global(qos: .utility).async {
+            let h = HIDPP.hosts(key)
+            DispatchQueue.main.async {
+                if let h { self.hosts[key] = h }  // falha não apaga o que já se sabia
+                let name = self.names[key] ?? key
+                self.note(h.map { "\(name): canal \($0.current + 1) de \($0.names.filter { !$0.isEmpty }.joined(separator: " | "))" }
+                          ?? "\(name): sem HID++")
+            }
+        }
     }
 
     func perform(_ action: Action) {
@@ -116,6 +175,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         log.insert("\(t)  \(s)", at: 0)
         log = Array(log.prefix(30))
         NSLog("troca: %@", s)
+        // ponytail: arquivo cresce sem rotação; rotacionar se passar de alguns MB.
+        if !FileManager.default.fileExists(atPath: logFile.path) {
+            FileManager.default.createFile(atPath: logFile.path, contents: nil)
+        }
+        if let h = try? FileHandle(forWritingTo: logFile) {
+            h.seekToEndOfFile()
+            h.write(Data("\(Date().ISO8601Format())  \(s)\n".utf8))
+            try? h.close()
+        }
     }
 
     func shortcutNames() -> [String] {
@@ -135,7 +203,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(ActionItem("Ativo", checked: config.enabled) { [unowned self] in config.enabled.toggle() })
         menu.addItem(.separator())
 
-        menu.addItem(.sectionHeader(title: "Dispositivos vigiados"))
+        menu.addItem(.sectionHeader(title: "Trocam o monitor ao conectar/desconectar"))
         let connected = Set(refs.values.map(\.key))
         var all = config.devices
         for d in refs.values { all[d.key] = d.name }
@@ -145,6 +213,34 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 config.devices[key] = config.devices[key] == nil ? name : nil
             })
         }
+        menu.addItem(.separator())
+
+        menu.addItem(.sectionHeader(title: "Irmãos (Logitech Easy-Switch)"))
+        if !inputMonitoring {
+            menu.addItem(ActionItem("⚠︎ Permitir Monitoramento de Entrada…") {
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
+            })
+        }
+        var logi = config.siblings
+        for (key, name) in all where key.hasPrefix(logitech) { logi[key] = name }
+        for (key, name) in logi.sorted(by: { $0.value < $1.value }) {
+            let title = connected.contains(key) ? name : "\(name) — desconectado"
+            menu.addItem(ActionItem(title, checked: config.siblings[key] != nil) { [unowned self] in
+                config.siblings[key] = config.siblings[key] == nil ? name : nil
+            })
+        }
+        // Destinos: canais com nome, menos o canal deste Mac.
+        var targets = Set(hosts.values.flatMap(\.names)).subtracting(hereNames).subtracting([""])
+        if let t = config.siblingTarget { targets.insert(t) }
+        let shown = config.siblingTarget ?? autoTarget.map { "\($0) (automático)" } ?? "—"
+        let target = NSMenuItem(title: "Mandar irmãos para: \(shown)", action: nil, keyEquivalent: "")
+        target.submenu = NSMenu()
+        target.submenu!.addItem(ActionItem("Automático", checked: config.siblingTarget == nil) { [unowned self] in config.siblingTarget = nil })
+        target.submenu!.addItem(.separator())
+        for t in targets.sorted() {
+            target.submenu!.addItem(ActionItem(t, checked: t == config.siblingTarget) { [unowned self] in config.siblingTarget = t })
+        }
+        menu.addItem(target)
         menu.addItem(.separator())
 
         let shortcuts = shortcutNames()
