@@ -7,7 +7,7 @@ enum Action: Codable, Hashable {
     var title: String {
         switch self {
         case .input(let i): i.title
-        case .shortcut(let n): "atalho “\(n)”"
+        case .shortcut(let n): String(localized: "shortcut “\(n)”")
         }
     }
 }

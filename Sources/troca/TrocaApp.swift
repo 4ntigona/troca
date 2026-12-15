@@ -28,7 +28,7 @@ struct MenuBarIcon: View {
 
     var body: some View {
         Image(systemName: core.config.enabled ? "arrow.left.arrow.right.square" : "pause.rectangle")
-            .accessibilityLabel(core.config.enabled ? "troca" : "troca (pausado)")
+            .accessibilityLabel(core.config.enabled ? "troca" : "troca (paused)")
             // O rótulo é a única view criada na inicialização: daqui sai o `--settings`.
             .task {
                 guard CommandLine.arguments.contains("--settings") else { return }
@@ -44,26 +44,26 @@ struct MenuContent: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        Toggle("Ativo", isOn: $core.config.enabled)
+        Toggle("Enabled", isOn: $core.config.enabled)
         if !core.inputMonitoring {
-            Button("Permitir Monitoramento de Entrada…", systemImage: "exclamationmark.triangle") {
+            Button("Allow Input Monitoring…", systemImage: "exclamationmark.triangle") {
                 core.openPermissionSettings()
             }
         }
         Divider()
-        Menu("Trocar monitor para") {
+        Menu("Switch Display To") {
             ForEach(Input.allCases, id: \.self) { i in Button(i.title) { core.perform(.input(i)) } }
         }
-        Menu("Eventos recentes") {
-            if core.log.isEmpty { Text("Nenhum") }
+        Menu("Recent Events") {
+            if core.log.isEmpty { Text("None") }
             ForEach(Array(core.log.prefix(15).enumerated()), id: \.offset) { Text($0.element) }
         }
         Divider()
-        Button("Configurações…") {
+        Button("Settings…") {
             NSApp.activate()  // app de barra de menu: sem isso a janela abre atrás das outras
             openSettings()
         }
         .keyboardShortcut(",")
-        Button("Sair") { NSApp.terminate(nil) }.keyboardShortcut("q")
+        Button("Quit troca") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 }

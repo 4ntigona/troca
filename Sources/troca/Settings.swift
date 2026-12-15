@@ -10,10 +10,10 @@ struct SettingsView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            DevicesTab(app: app).tabItem { Label("Dispositivos", systemImage: "keyboard") }.tag("devices")
-            MonitorTab(app: app).tabItem { Label("Monitor", systemImage: "display") }.tag("monitor")
-            GeneralTab(app: app).tabItem { Label("Geral", systemImage: "gearshape") }.tag("general")
-            EventsTab(app: app).tabItem { Label("Eventos", systemImage: "list.bullet.rectangle") }.tag("events")
+            DevicesTab(app: app).tabItem { Label("Devices", systemImage: "keyboard") }.tag("devices")
+            MonitorTab(app: app).tabItem { Label("Display", systemImage: "display") }.tag("monitor")
+            GeneralTab(app: app).tabItem { Label("General", systemImage: "gearshape") }.tag("general")
+            EventsTab(app: app).tabItem { Label("Events", systemImage: "list.bullet.rectangle") }.tag("events")
         }
         .frame(width: 600, height: 540)
     }
@@ -33,26 +33,26 @@ struct DevicesTab: View {
         Form {
             if !app.inputMonitoring {
                 Section {
-                    Label("Os irmãos precisam da permissão de Monitoramento de Entrada.", systemImage: "exclamationmark.triangle")
-                    Button("Abrir Ajustes do Sistema…") { app.openPermissionSettings() }.glassButton()
+                    Label("Siblings need the Input Monitoring permission.", systemImage: "exclamationmark.triangle")
+                    Button("Open System Settings…") { app.openPermissionSettings() }.glassButton()
                 }
             }
             Section {
-                if app.knownDevices.isEmpty { Text("Nenhum teclado ou mouse externo encontrado.").foregroundStyle(.secondary) }
+                if app.knownDevices.isEmpty { Text("No external keyboard or mouse found.").foregroundStyle(.secondary) }
                 ForEach(app.knownDevices) { d in DeviceRow(app: app, device: d) }
             } header: {
-                Text("Teclados e mouses")
+                Text("Keyboards and Mice")
             } footer: {
-                Text("**Troca o monitor**: quando o dispositivo desconecta ou conecta, roda a ação da aba Monitor.\n**Irmão**: quando um irmão sai deste Mac, os outros vão junto para o mesmo canal Easy-Switch (Logitech).")
+                Text("**Switches display**: when the device disconnects or connects, runs the action from the Display tab.\n**Sibling**: when a sibling leaves this Mac, the others follow it to the same Easy-Switch channel (Logitech).")
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Section("Irmãos") {
-                Toggle("Automático: todo Logitech com Easy-Switch é irmão", isOn: Binding(
+            Section("Siblings") {
+                Toggle("Automatic: every Logitech device with Easy-Switch is a sibling", isOn: Binding(
                     get: { app.config.autoSiblings }, set: { app.setAutoSiblings($0) }))
-                Picker("Mandar irmãos para", selection: $app.config.siblingTarget) {
-                    Text(app.autoTarget.map { "Automático (\($0))" } ?? "Automático").tag(String?.none)
+                Picker("Send siblings to", selection: $app.config.siblingTarget) {
+                    Group { if let t = app.autoTarget { Text("Automatic (\(t))") } else { Text("Automatic") } }.tag(String?.none)
                     ForEach(app.siblingTargets, id: \.self) { Text($0).tag(Optional($0)) }
                 }
             }
@@ -72,19 +72,19 @@ struct DeviceRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(device.name)
                 if let hosts {
-                    Text("Canal \(hosts.current + 1) de \(hosts.names.count) · " +
-                         hosts.names.enumerated().map { "\($0.offset + 1): \($0.element.isEmpty ? "—" : $0.element)" }.joined(separator: " · "))
+                    let list = hosts.names.enumerated().map { "\($0.offset + 1): \($0.element.isEmpty ? "—" : $0.element)" }.joined(separator: " · ")
+                    Text("Channel \(hosts.current + 1) of \(hosts.names.count) · \(list)")
                         .font(.caption).foregroundStyle(.secondary)
                 } else if !device.connected {
-                    Text("Desconectado").font(.caption).foregroundStyle(.secondary)
+                    Text("Disconnected").font(.caption).foregroundStyle(.secondary)
                 }
             }
             Spacer()
-            Toggle("Troca o monitor", isOn: Binding(
+            Toggle("Switches display", isOn: Binding(
                 get: { app.config.devices[device.id] != nil },
                 set: { app.config.devices[device.id] = $0 ? device.name : nil }))
             if device.id.hasPrefix(logitech) {
-                Toggle("Irmão", isOn: Binding(
+                Toggle("Sibling", isOn: Binding(
                     get: { app.siblingKeys.contains(device.id) },
                     set: { app.setSibling(device.id, $0) }))
             }
@@ -99,21 +99,21 @@ struct MonitorTab: View {
 
     var body: some View {
         Form {
-            Section("Quando um dispositivo marcado") {
-                ActionPicker(title: "Desconectar", selection: $app.config.onDisconnect, shortcuts: shortcuts)
-                ActionPicker(title: "Conectar", selection: $app.config.onConnect, shortcuts: shortcuts)
+            Section("When a marked device") {
+                ActionPicker(title: "Disconnects", selection: $app.config.onDisconnect, shortcuts: shortcuts)
+                ActionPicker(title: "Connects", selection: $app.config.onConnect, shortcuts: shortcuts)
             }
             Section {
-                Toggle("Usar códigos LG (VCP 0xF4)", isOn: $app.config.lgCodes)
-                LabeledContent("Testar agora") {
+                Toggle("Use LG codes (VCP 0xF4)", isOn: $app.config.lgCodes)
+                LabeledContent("Test now") {
                     HStack {
                         ForEach(Input.allCases, id: \.self) { i in Button(i.title) { app.perform(.input(i)) }.glassButton() }
                     }
                 }
             } header: {
-                Text("Monitor (DDC)")
+                Text("Display (DDC)")
             } footer: {
-                Text("Muitos monitores LG ignoram o comando padrão de entrada (VCP 0x60) e usam um próprio. Se o teste não trocar a entrada, mude esta opção.")
+                Text("Many LG displays ignore the standard input command (VCP 0x60) and use their own. If the test doesn’t switch the input, change this option.")
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -125,17 +125,17 @@ struct MonitorTab: View {
 }
 
 struct ActionPicker: View {
-    let title: String
+    let title: LocalizedStringKey
     @Binding var selection: Action?
     let shortcuts: [String]
 
     var body: some View {
         Picker(title, selection: $selection) {
-            Text("Nada").tag(Action?.none)
-            Section("Entrada do monitor") {
+            Text("Nothing").tag(Action?.none)
+            Section("Display Input") {
                 ForEach(Input.allCases, id: \.self) { Text($0.title).tag(Optional(Action.input($0))) }
             }
-            Section("Atalho") {
+            Section("Shortcut") {
                 ForEach(shortcuts, id: \.self) { Text($0).tag(Optional(Action.shortcut($0))) }
                 // Atalho salvo que não existe mais continua aparecendo, para não sumir da seleção.
                 if case .shortcut(let s) = selection, !shortcuts.contains(s) {
@@ -152,18 +152,18 @@ struct GeneralTab: View {
 
     var body: some View {
         Form {
-            Toggle("Ativo", isOn: $app.config.enabled)
-            Toggle("Iniciar com o macOS", isOn: $login)
+            Toggle("Enabled", isOn: $app.config.enabled)
+            Toggle("Launch at login", isOn: $login)
                 .onChange(of: login) { _, on in
                     do { try on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }
-                    catch { app.note("login item: \(error.localizedDescription)") }
+                    catch { app.note(String(localized: "Login item: \(error.localizedDescription)")) }
                     login = SMAppService.mainApp.status == .enabled
                 }
-            LabeledContent("Monitoramento de Entrada") {
-                if app.inputMonitoring { Text("permitido").foregroundStyle(.secondary) }
-                else { Button("Permitir…") { app.openPermissionSettings() }.glassButton() }
+            LabeledContent("Input Monitoring") {
+                if app.inputMonitoring { Text("Allowed").foregroundStyle(.secondary) }
+                else { Button("Allow…") { app.openPermissionSettings() }.glassButton() }
             }
-            LabeledContent("Versão", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")
+            LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")
         }
         .formStyle(.grouped)
     }
@@ -177,12 +177,12 @@ struct EventsTab: View {
             List(Array(app.log.enumerated()), id: \.offset) { Text($0.element).font(.system(.callout, design: .monospaced)) }
                 .frame(maxHeight: .infinity)
             HStack {
-                Button("Copiar") {
+                Button("Copy") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(app.log.joined(separator: "\n"), forType: .string)
                 }
                 .glassButton()
-                Button("Mostrar arquivo de log") { NSWorkspace.shared.activateFileViewerSelecting([logFile]) }
+                Button("Show Log File") { NSWorkspace.shared.activateFileViewerSelecting([logFile]) }
                     .glassButton()
             }
             .padding([.horizontal, .bottom])

@@ -30,11 +30,11 @@ final class Core: NSObject, NSApplicationDelegate, ObservableObject {
         let nc = NSWorkspace.shared.notificationCenter
         nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [unowned self] _ in
             engine.muteDisconnectUntil = .distantFuture
-            note("dormindo")
+            note(String(localized: "going to sleep"))
         }
         nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [unowned self] _ in
             engine.muteDisconnectUntil = Date() + wakeMute
-            note("acordou")
+            note(String(localized: "woke up"))
         }
     }
 
@@ -52,7 +52,7 @@ final class Core: NSObject, NSApplicationDelegate, ObservableObject {
         IOHIDManagerSetDeviceMatching(manager, nil)
         IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
         let r = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-        if r != kIOReturnSuccess { note("IOHIDManagerOpen falhou: \(r)") }
+        if r != kIOReturnSuccess { note(String(localized: "IOHIDManagerOpen failed: \(r)")) }
     }
 
     func hid(_ d: IOHIDDevice, added: Bool) {
@@ -64,20 +64,20 @@ final class Core: NSObject, NSApplicationDelegate, ObservableObject {
 
     func changed(_ key: String, connected: Bool, muted: Bool) {
         let name = names[key] ?? key
-        var line = "\(name) \(connected ? "conectou" : "desconectou")"
+        var line = connected ? String(localized: "\(name) connected") : String(localized: "\(name) disconnected")
         defer { note(line) }
         if connected, key.hasPrefix(logitech) { refreshHosts(key) }
         // A desconexão que nós mesmos provocamos não dispara mais nada (evita loop entre irmãos).
         if !connected, let t = sentAway.removeValue(forKey: key), Date().timeIntervalSince(t) < sentAwayWindow {
-            line += " (enviado pelo troca)"; return
+            line += String(localized: " (sent away by troca)"); return
         }
         let relevant = config.devices[key] != nil || siblingKeys.contains(key)
-        if muted { if relevant { line += " (ignorado: inicialização/sono)" }; return }
+        if muted { if relevant { line += String(localized: " (ignored: startup/sleep)") }; return }
         guard config.enabled else { return }
         if !connected, siblingKeys.contains(key) { line += moveSiblings(leaving: key) }
         guard config.devices[key] != nil, let action = connected ? config.onConnect : config.onDisconnect else { return }
         if let last = lastFire[connected], Date().timeIntervalSince(last) < cooldown {
-            line += " (cooldown)"; return
+            line += String(localized: " (cooldown)"); return
         }
         lastFire[connected] = Date()
         line += " → \(action.title)"
@@ -86,7 +86,7 @@ final class Core: NSObject, NSApplicationDelegate, ObservableObject {
 
     /// Um irmão saiu deste Mac: manda os outros irmãos conectados para o canal configurado.
     func moveSiblings(leaving key: String) -> String {
-        guard let target = config.siblingTarget ?? autoTarget else { return " (irmãos: escolha o destino no menu)" }
+        guard let target = config.siblingTarget ?? autoTarget else { return String(localized: " (siblings: choose a destination in Settings)") }
         let present = Set(refs.values.map(\.key))
         let others = siblingKeys.filter { $0 != key && present.contains($0) }
         for k in others {
@@ -96,11 +96,12 @@ final class Core: NSObject, NSApplicationDelegate, ObservableObject {
                 let ch = HIDPP.send(k, toHostNamed: target)
                 DispatchQueue.main.async {
                     if ch == nil { self.sentAway[k] = nil }
-                    self.note(ch.map { "\(name) → canal \($0 + 1) (\(target))" } ?? "\(name): falha ao mandar para \(target)")
+                    self.note(ch.map { String(localized: "\(name) → channel \($0 + 1) (\(target))") }
+                              ?? String(localized: "\(name): failed to send to \(target)"))
                 }
             }
         }
-        return others.isEmpty ? "" : " → irmãos para \(target)"
+        return others.isEmpty ? "" : String(localized: " → siblings to \(target)")
     }
 
     /// Modo automático: todo Logitech que respondeu com seus canais Easy-Switch é irmão.
@@ -133,8 +134,8 @@ final class Core: NSObject, NSApplicationDelegate, ObservableObject {
             DispatchQueue.main.async {
                 if let h { self.hosts[key] = h }  // falha não apaga o que já se sabia
                 let name = self.names[key] ?? key
-                self.note(h.map { "\(name): canal \($0.current + 1) de \($0.names.filter { !$0.isEmpty }.joined(separator: " | "))" }
-                          ?? "\(name): sem HID++")
+                self.note(h.map { String(localized: "\(name): channel \($0.current + 1) of \($0.names.filter { !$0.isEmpty }.joined(separator: " | "))") }
+                          ?? String(localized: "\(name): no HID++"))
             }
         }
     }
@@ -145,7 +146,7 @@ final class Core: NSObject, NSApplicationDelegate, ObservableObject {
             let lg = config.lgCodes
             DispatchQueue.global(qos: .userInitiated).async {
                 guard !DDC.setInput(input, lg: lg) else { return }
-                DispatchQueue.main.async { self.note("DDC falhou ao trocar para \(input.title)") }
+                DispatchQueue.main.async { self.note(String(localized: "DDC failed to switch to \(input.title)")) }
             }
         case .shortcut(let name):
             let p = Process()
@@ -153,9 +154,9 @@ final class Core: NSObject, NSApplicationDelegate, ObservableObject {
             p.arguments = ["run", name]
             p.terminationHandler = { p in
                 guard p.terminationStatus != 0 else { return }
-                DispatchQueue.main.async { self.note("\(name) falhou (código \(p.terminationStatus))") }
+                DispatchQueue.main.async { self.note(String(localized: "\(name) failed (code \(p.terminationStatus))")) }
             }
-            do { try p.run() } catch { note("\(name) falhou: \(error.localizedDescription)") }
+            do { try p.run() } catch { note(String(localized: "\(name) failed: \(error.localizedDescription)")) }
         }
     }
 
