@@ -149,6 +149,8 @@ struct ActionPicker: View {
 struct GeneralTab: View {
     @ObservedObject var app: Core
     @State private var login = SMAppService.mainApp.status == .enabled
+    @State private var language = AppLanguage.current
+    @State private var languageChanged = false
 
     var body: some View {
         Form {
@@ -159,6 +161,20 @@ struct GeneralTab: View {
                     catch { app.note(String(localized: "Login item: \(error.localizedDescription)")) }
                     login = SMAppService.mainApp.status == .enabled
                 }
+            Picker("Language", selection: $language) {
+                Text("System Default").tag("")
+                ForEach(AppLanguage.available, id: \.self) { Text(AppLanguage.name($0)).tag($0) }
+            }
+            .onChange(of: language) { _, id in
+                AppLanguage.current = id
+                languageChanged = true
+            }
+            if languageChanged {
+                HStack {
+                    Spacer()
+                    Button("Relaunch to Apply") { AppLanguage.relaunch() }.glassButton()
+                }
+            }
             LabeledContent("Input Monitoring") {
                 if app.inputMonitoring { Text("Allowed").foregroundStyle(.secondary) }
                 else { Button("Allow…") { app.openPermissionSettings() }.glassButton() }
@@ -186,6 +202,37 @@ struct EventsTab: View {
                     .glassButton()
             }
             .padding([.horizontal, .bottom])
+        }
+    }
+}
+
+/// Idioma só deste app: a mesma chave `AppleLanguages` que Ajustes do Sistema → Idioma e Região →
+/// Aplicativos grava no domínio do app. Vazio = seguir o sistema. Vale a partir da próxima abertura.
+enum AppLanguage {
+    static var available: [String] { Bundle.main.localizations.filter { $0 != "Base" }.sorted() }
+
+    static var current: String {
+        get {
+            let domain = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "") ?? [:]
+            return (domain["AppleLanguages"] as? [String])?.first ?? ""
+        }
+        set {
+            if newValue.isEmpty { UserDefaults.standard.removeObject(forKey: "AppleLanguages") }
+            else { UserDefaults.standard.set([newValue], forKey: "AppleLanguages") }
+        }
+    }
+
+    /// Nome de cada idioma nele mesmo ("English", "Português (Brasil)"), como no macOS.
+    static func name(_ id: String) -> String {
+        let n = Locale(identifier: id).localizedString(forIdentifier: id) ?? id
+        return n.prefix(1).uppercased() + n.dropFirst()
+    }
+
+    static func relaunch() {
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) { _, _ in
+            DispatchQueue.main.async { NSApp.terminate(nil) }
         }
     }
 }

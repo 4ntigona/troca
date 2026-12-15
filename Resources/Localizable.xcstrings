@@ -397,6 +397,16 @@
         }
       }
     },
+    "Language": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idioma"
+          }
+        }
+      }
+    },
     "Launch at login": {
       "localizations": {
         "pt-BR": {
@@ -487,6 +497,16 @@
         }
       }
     },
+    "Relaunch to Apply": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reabrir para aplicar"
+          }
+        }
+      }
+    },
     "Send siblings to": {
       "localizations": {
         "pt-BR": {
@@ -573,6 +593,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Troca o monitor"
+          }
+        }
+      }
+    },
+    "System Default": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Padrão do sistema"
           }
         }
       }
