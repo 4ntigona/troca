@@ -56,10 +56,3 @@ func selftest() {
     ud.removePersistentDomain(forName: "troca.selftest")
     print("selftest ok")
 }
-
-if CommandLine.arguments.contains("--selftest") { selftest(); exit(0) }
-let app = NSApplication.shared
-let delegate = App()
-app.delegate = delegate
-app.setActivationPolicy(.accessory)
-app.run()

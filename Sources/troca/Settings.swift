@@ -4,7 +4,7 @@ import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
-    @ObservedObject var app: App
+    @ObservedObject var app: Core
     // `--settings <aba>` abre direto numa aba (usado para conferir o painel).
     @State private var tab = CommandLine.arguments.drop { $0 != "--settings" }.dropFirst().first ?? "devices"
 
@@ -15,19 +15,26 @@ struct SettingsView: View {
             GeneralTab(app: app).tabItem { Label("Geral", systemImage: "gearshape") }.tag("general")
             EventsTab(app: app).tabItem { Label("Eventos", systemImage: "list.bullet.rectangle") }.tag("events")
         }
-        .frame(width: 560, height: 460)
+        .frame(width: 600, height: 540)
+    }
+}
+
+extension View {
+    /// Liquid Glass nos botões soltos (macOS 26+); antes disso, o estilo com borda padrão.
+    @ViewBuilder func glassButton() -> some View {
+        if #available(macOS 26, *) { buttonStyle(.glass) } else { buttonStyle(.bordered) }
     }
 }
 
 struct DevicesTab: View {
-    @ObservedObject var app: App
+    @ObservedObject var app: Core
 
     var body: some View {
         Form {
             if !app.inputMonitoring {
                 Section {
                     Label("Os irmãos precisam da permissão de Monitoramento de Entrada.", systemImage: "exclamationmark.triangle")
-                    Button("Abrir Ajustes do Sistema…") { app.openPermissionSettings() }
+                    Button("Abrir Ajustes do Sistema…") { app.openPermissionSettings() }.glassButton()
                 }
             }
             Section {
@@ -55,8 +62,8 @@ struct DevicesTab: View {
 }
 
 struct DeviceRow: View {
-    @ObservedObject var app: App
-    let device: App.KnownDevice
+    @ObservedObject var app: Core
+    let device: Core.KnownDevice
 
     var body: some View {
         let hosts = app.hosts[device.id]
@@ -87,7 +94,7 @@ struct DeviceRow: View {
 }
 
 struct MonitorTab: View {
-    @ObservedObject var app: App
+    @ObservedObject var app: Core
     @State private var shortcuts: [String] = []
 
     var body: some View {
@@ -100,7 +107,7 @@ struct MonitorTab: View {
                 Toggle("Usar códigos LG (VCP 0xF4)", isOn: $app.config.lgCodes)
                 LabeledContent("Testar agora") {
                     HStack {
-                        ForEach(Input.allCases, id: \.self) { i in Button(i.title) { app.perform(.input(i)) } }
+                        ForEach(Input.allCases, id: \.self) { i in Button(i.title) { app.perform(.input(i)) }.glassButton() }
                     }
                 }
             } header: {
@@ -113,7 +120,7 @@ struct MonitorTab: View {
             }
         }
         .formStyle(.grouped)
-        .task { shortcuts = await Task.detached { App.shortcutNames() }.value }
+        .task { shortcuts = await Task.detached { Core.shortcutNames() }.value }
     }
 }
 
@@ -140,7 +147,7 @@ struct ActionPicker: View {
 }
 
 struct GeneralTab: View {
-    @ObservedObject var app: App
+    @ObservedObject var app: Core
     @State private var login = SMAppService.mainApp.status == .enabled
 
     var body: some View {
@@ -154,7 +161,7 @@ struct GeneralTab: View {
                 }
             LabeledContent("Monitoramento de Entrada") {
                 if app.inputMonitoring { Text("permitido").foregroundStyle(.secondary) }
-                else { Button("Permitir…") { app.openPermissionSettings() } }
+                else { Button("Permitir…") { app.openPermissionSettings() }.glassButton() }
             }
             LabeledContent("Versão", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")
         }
@@ -163,17 +170,20 @@ struct GeneralTab: View {
 }
 
 struct EventsTab: View {
-    @ObservedObject var app: App
+    @ObservedObject var app: Core
 
     var body: some View {
         VStack(alignment: .leading) {
-            List(Array(app.log.enumerated()), id: \.offset) { Text($0.element).font(.system(.body, design: .monospaced)) }
+            List(Array(app.log.enumerated()), id: \.offset) { Text($0.element).font(.system(.callout, design: .monospaced)) }
+                .frame(maxHeight: .infinity)
             HStack {
                 Button("Copiar") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(app.log.joined(separator: "\n"), forType: .string)
                 }
+                .glassButton()
                 Button("Mostrar arquivo de log") { NSWorkspace.shared.activateFileViewerSelecting([logFile]) }
+                    .glassButton()
             }
             .padding([.horizontal, .bottom])
         }

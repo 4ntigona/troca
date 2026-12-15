@@ -6,23 +6,11 @@ import IOKit.hid
 import ServiceManagement
 import SwiftUI
 
-final class ActionItem: NSMenuItem {
-    let handler: () -> Void
-    init(_ title: String, checked: Bool = false, _ handler: @escaping () -> Void) {
-        self.handler = handler
-        super.init(title: title, action: #selector(fire), keyEquivalent: "")
-        target = self
-        state = checked ? .on : .off
-    }
-    required init(coder: NSCoder) { fatalError() }
-    @objc func fire() { handler() }
-}
-
 let logFile = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Logs/troca.log")
 
-final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, ObservableObject {
-    let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    @Published var config = Config.load() { didSet { config.save(); refreshIcon() } }
+/// Estado e lógica do app (HID, regras, ações). Delegate do NSApplication e modelo das telas SwiftUI.
+final class Core: NSObject, NSApplicationDelegate, ObservableObject {
+    @Published var config = Config.load() { didSet { config.save() } }
     var manager: IOHIDManager!
     @Published var refs: [IOHIDDevice: Device] = [:]
     var names: [String: String] = [:]
@@ -36,14 +24,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, ObservableObje
 
     func applicationDidFinishLaunching(_ n: Notification) {
         config.save()  // grava a migração da v0.0.1 na primeira execução
-        let menu = NSMenu()
-        menu.delegate = self
-        status.menu = menu
-        refreshIcon()
         startHID()
         // HID++ (irmãos) exige Monitoramento de Entrada; a detecção de conexão funciona sem.
         if !inputMonitoring { IOHIDRequestAccess(kIOHIDRequestTypeListenEvent) }
-        if CommandLine.arguments.contains("--settings") { openSettings() }
         let nc = NSWorkspace.shared.notificationCenter
         nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [unowned self] _ in
             engine.muteDisconnectUntil = .distantFuture
@@ -57,21 +40,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, ObservableObje
 
     var inputMonitoring: Bool { IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted }
 
-    func refreshIcon() {
-        let img = NSImage(systemSymbolName: "arrow.left.arrow.right.square", accessibilityDescription: "troca")
-        img?.isTemplate = true
-        status.button?.image = img
-        status.button?.appearsDisabled = !config.enabled
-    }
-
     func startHID() {
         manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         let ctx = Unmanaged.passUnretained(self).toOpaque()
         IOHIDManagerRegisterDeviceMatchingCallback(manager, { ctx, _, _, d in
-            Unmanaged<App>.fromOpaque(ctx!).takeUnretainedValue().hid(d, added: true)
+            Unmanaged<Core>.fromOpaque(ctx!).takeUnretainedValue().hid(d, added: true)
         }, ctx)
         IOHIDManagerRegisterDeviceRemovalCallback(manager, { ctx, _, _, d in
-            Unmanaged<App>.fromOpaque(ctx!).takeUnretainedValue().hid(d, added: false)
+            Unmanaged<Core>.fromOpaque(ctx!).takeUnretainedValue().hid(d, added: false)
         }, ctx)
         IOHIDManagerSetDeviceMatching(manager, nil)
         IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
@@ -244,46 +220,4 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, ObservableObje
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
     }
 
-    var settingsWindow: NSWindow?
-
-    @objc func openSettings() {
-        if settingsWindow == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(app: self)))
-            w.title = "Configurações do troca"
-            w.styleMask = [.titled, .closable, .miniaturizable]
-            w.isReleasedWhenClosed = false
-            w.center()
-            settingsWindow = w
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        settingsWindow?.makeKeyAndOrderFront(nil)
-    }
-
-    // O menu fica só com o uso do dia a dia; a configuração mora no painel.
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
-        menu.addItem(ActionItem("Ativo", checked: config.enabled) { [unowned self] in config.enabled.toggle() })
-        if !inputMonitoring {
-            menu.addItem(ActionItem("⚠︎ Permitir Monitoramento de Entrada…") { [unowned self] in openPermissionSettings() })
-        }
-        menu.addItem(.separator())
-
-        let now = NSMenuItem(title: "Trocar monitor para", action: nil, keyEquivalent: "")
-        now.submenu = NSMenu()
-        for i in Input.allCases { now.submenu!.addItem(ActionItem(i.title) { [unowned self] in perform(.input(i)) }) }
-        menu.addItem(now)
-
-        let logItem = NSMenuItem(title: "Eventos recentes", action: nil, keyEquivalent: "")
-        logItem.submenu = NSMenu()
-        for l in log.prefix(15).isEmpty ? ["(nenhum)"] : Array(log.prefix(15)) {
-            logItem.submenu!.addItem(withTitle: l, action: nil, keyEquivalent: "")
-        }
-        menu.addItem(logItem)
-        menu.addItem(.separator())
-
-        let settings = NSMenuItem(title: "Configurações…", action: #selector(openSettings), keyEquivalent: ",")
-        settings.target = self
-        menu.addItem(settings)
-        menu.addItem(NSMenuItem(title: "Sair", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-    }
 }
