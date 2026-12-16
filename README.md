@@ -81,3 +81,6 @@ The original notes, in Portuguese, are in [`docs`](docs).
 - [OpenLogi](https://github.com/aprilnea/openlogi) was the reference for HID++ Change Host and Hosts Info.
 
 troca contains no code from these projects.
+
+## License
+[MIT](LICENSE).

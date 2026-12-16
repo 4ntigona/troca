@@ -9,6 +9,6 @@ User request: English versions of all the documentation, a README in English and
 - Public repository: `github.com/4ntigona/troca`, with the history and tags (`v0.0.1` to `v0.4.1`).
 - Kept out of the repository, as before: `base/` (the analyzed Shortery), `build/` and `.build/`.
 
-## Pending
-- No license yet: without a `LICENSE` file, the code is public to read but carries no permission to reuse.
+## After publishing
+- MIT license (`LICENSE`), added right after publishing.
 - No Developer ID signing or notarization (deferred by the user).

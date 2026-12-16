@@ -81,3 +81,6 @@ A versão em inglês está em [`docs/en`](docs/en).
 - O [OpenLogi](https://github.com/aprilnea/openlogi) foi a referência para o HID++ Change Host e Hosts Info.
 
 O troca não contém código desses projetos.
+
+## Licença
+[MIT](LICENSE).

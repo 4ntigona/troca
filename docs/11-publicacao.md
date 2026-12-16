@@ -9,6 +9,6 @@ Pedido do usuário: versões em inglês de toda a documentação, um README em i
 - Repositório público: `github.com/4ntigona/troca`, com o histórico e as tags (`v0.0.1` a `v0.4.1`).
 - Fora do repositório, como antes: `base/` (o Shortery analisado), `build/` e `.build/`.
 
-## Pendências
-- Sem licença por enquanto: sem um arquivo `LICENSE`, o código fica público para leitura, mas sem permissão de reuso.
+## Depois da publicação
+- Licença MIT (`LICENSE`), adicionada logo depois da publicação.
 - Sem assinatura Developer ID nem notarização (adiado pelo usuário).
