@@ -6,6 +6,15 @@ import IOKit.hid
 struct Hosts: Equatable {
     var current: Int          // canal atual, começa em 0
     var names: [String]       // nome de cada canal; "" se o dispositivo não informar
+
+    /// Às vezes o dispositivo informa um canal pareado sem nome (visto no MBP em 2026-12-18).
+    /// O nome que já se conhecia para esse canal continua valendo.
+    func filling(from old: Hosts?) -> Hosts {
+        guard let old, old.names.count == names.count else { return self }
+        var h = self
+        for i in names.indices where names[i].isEmpty { h.names[i] = old.names[i] }
+        return h
+    }
 }
 
 final class HIDPP {

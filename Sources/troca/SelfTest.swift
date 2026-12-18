@@ -54,5 +54,8 @@ func selftest() {
     ud.set("Monitor Macbook", forKey: "onDisconnect")
     precondition(!Config.load(ud).autoSiblings, "migração da v0.0.1 não vira automático")
     ud.removePersistentDomain(forName: "troca.selftest")
+    let full = Hosts(current: 1, names: ["Mac mini", "MacBook Pro", "PC"])
+    precondition(Hosts(current: 1, names: ["", "MacBook Pro", "PC"]).filling(from: full) == full, "nome vazio herda o anterior")
+    precondition(Hosts(current: 0, names: ["A", "", ""]).filling(from: nil).names == ["A", "", ""], "sem leitura anterior")
     print("selftest ok")
 }

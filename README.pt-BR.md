@@ -73,6 +73,7 @@ A pasta [`docs`](docs) registra cada etapa, da análise do app que serviu de ins
 10. [v0.4.1 — seletor de idioma](docs/10-v0.4.1.md)
 11. [Publicação](docs/11-publicacao.md)
 12. [v0.4.2 — o mouse que ficava para trás](docs/12-v0.4.2.md)
+13. [v0.4.3 — canal sem nome e a regra de inatividade desfeita](docs/13-v0.4.3.md)
 
 A versão em inglês está em [`docs/en`](docs/en).
 

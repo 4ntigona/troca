@@ -11,16 +11,6 @@
         }
       }
     },
-    " (ignored: idle for %lld min)" : {
-      "localizations" : {
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : " (ignorado: parado há %lld min)"
-          }
-        }
-      }
-    },
     " (ignored: startup/sleep)" : {
       "localizations" : {
         "pt-BR" : {
