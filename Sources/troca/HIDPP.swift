@@ -69,12 +69,15 @@ final class HIDPP {
         guard let ch = feature(0x1814), let info = call(ch, 0) else { return nil }
         var h = Hosts(current: Int(info[1]), names: Array(repeating: "", count: Int(info[0])))
         if let hi = feature(0x1815) {
+            // Um nome que falha no meio invalida a leitura inteira: uma lista sem o nome de um canal
+            // tira esse canal do destino automático e faz o envio falhar (visto no MBP em 2026-12-18).
             for i in h.names.indices {
-                guard let hinfo = call(hi, 1, [UInt8(i)]) else { continue }
+                guard let hinfo = call(hi, 1, [UInt8(i)]) else { return nil }
                 var name: [UInt8] = []
-                while name.count < Int(hinfo[4]), let chunk = call(hi, 3, [UInt8(i), UInt8(name.count)]) {
+                while name.count < Int(hinfo[4]) {
+                    guard let chunk = call(hi, 3, [UInt8(i), UInt8(name.count)]) else { return nil }
                     let part = chunk.dropFirst(2).prefix(Int(hinfo[4]) - name.count)
-                    if part.isEmpty { break }
+                    if part.isEmpty { return nil }
                     name += part
                 }
                 h.names[i] = String(decoding: name, as: UTF8.self)

@@ -72,6 +72,7 @@ The [`docs/en`](docs/en) folder records every step, from the analysis of the app
 9. [v0.4.0 — English and icon](docs/en/09-v0.4.0.md)
 10. [v0.4.1 — language selector](docs/en/10-v0.4.1.md)
 11. [Publishing](docs/en/11-publishing.md)
+12. [v0.4.2 — the mouse that stayed behind](docs/en/12-v0.4.2.md)
 
 The original notes, in Portuguese, are in [`docs`](docs).
 

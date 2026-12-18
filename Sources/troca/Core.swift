@@ -38,6 +38,11 @@ final class Core: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    /// Segundos desde o último toque em qualquer teclado ou mouse deste Mac. Não exige permissão.
+    var idleTime: TimeInterval {
+        CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!)
+    }
+
     var inputMonitoring: Bool { IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted }
 
     func startHID() {
@@ -74,6 +79,10 @@ final class Core: NSObject, NSApplicationDelegate, ObservableObject {
         let relevant = config.devices[key] != nil || siblingKeys.contains(key)
         if muted { if relevant { line += String(localized: " (ignored: startup/sleep)") }; return }
         guard config.enabled else { return }
+        // Parados por muito tempo, o K860 e o Lift soltam o Bluetooth sozinhos (~1–2 h): não é troca de Mac.
+        if !connected, relevant, idleTime > idleDisconnect {
+            line += String(localized: " (ignored: idle for \(Int(idleTime / 60)) min)"); return
+        }
         if !connected, siblingKeys.contains(key) { line += moveSiblings(leaving: key) }
         guard config.devices[key] != nil, let action = connected ? config.onConnect : config.onDisconnect else { return }
         if let last = lastFire[connected], Date().timeIntervalSince(last) < cooldown {
